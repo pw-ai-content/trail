@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Simple Electric Circuit Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --panel:rgba(0,0,0,0.04);
+      --panelStroke:rgba(0,0,0,0.12);
+      --accent:#00d0ff;
+      --wire-hot:#ff3b3b;
+    }
+    html,body{height:100%;}
+    body{
+      margin:0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      background:#ffffff; /* WHITE BG */
+      color:#1b2230;
+      overflow:hidden;
+    }
+    .grid{
+      display:grid;
+      grid-template-columns: 1.25fr 0.85fr;
+      gap: 18px;
+      height:100vh;
+      padding: 18px;
+      box-sizing: border-box;
+    }
+    .card{
+      background: linear-gradient(180deg, rgba(0,0,0,0.02), rgba(0,0,0,0.01));
+      border:1px solid var(--panelStroke);
+      border-radius: 18px;
+      position:relative;
+      box-shadow: 0 10px 24px rgba(0,0,0,0.08), inset 0 0 0 1px rgba(255,255,255,0.4);
+      overflow: hidden;
+    }
+    .title{
+      position:absolute;left:16px;top:12px;font-weight:800;letter-spacing:0.3px;opacity:.95;
+    }
+    #circuitWrap{display:flex;align-items:center;justify-content:center;}
+    #circuit{width:100%;height:100%;max-height:100vh;}
+
+    /* Control panel */
+    .controls{display:flex;flex-direction:column;height:100%;}
+    .controls .section{padding:18px 18px 14px;border-bottom:1px solid var(--panelStroke);} 
+    .controls h3{margin:0 0 10px;font-size:15px;opacity:.9;}
+    .row{display:flex;align-items:center;gap:12px;margin:8px 0;}
+    label{width:140px;font-size:14px;opacity:.85;}
+    input[type=range]{width:100%;}
+    .readouts{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px 18px;}
+    .badge{background:rgba(0,0,0,.035);border:1px solid var(--panelStroke);border-radius:12px;padding:10px;}
+    .badge h4{margin:0 0 6px;font-size:13px;opacity:.8;}
+    .badge .v{font-weight:800;font-size:20px;}
+    .footer{padding:12px 18px;display:flex;gap:10px;align-items:center;justify-content:space-between;}
+    .btn{cursor:pointer;background:linear-gradient(180deg, rgba(122,252,255,.25), rgba(0,208,255,.08));border:1px solid var(--accent);color:#073b4c;padding:10px 14px;border-radius:12px;font-weight:700;letter-spacing:.2px;box-shadow:0 6px 16px rgba(0,208,255,.25);}    
+    .btn:active{transform:translateY(1px)}
+
+    .toggle{--h:26px;position:relative;width:54px;height:var(--h);background:rgba(0,0,0,0.05);border:1px solid var(--panelStroke);border-radius:20px;display:inline-flex;align-items:center;padding:0 4px;}
+    .knob{width:22px;height:22px;border-radius:50%;background:linear-gradient(180deg,#fff,#c7e7ff); box-shadow:0 3px 10px rgba(0,0,0,.15); transform:translateX(0); transition:.2s ease;}
+    .toggle.on{background:linear-gradient(180deg, rgba(80,250,123,0.20), rgba(80,250,123,0.10)); border-color:#67ffb6;}
+    .toggle.on .knob{transform:translateX(26px)}
+    .hint{opacity:.65;font-size:12px;margin-top:6px}
+
+    @media (max-width: 980px){
+      .grid{grid-template-columns:1fr;overflow:auto;height:auto;}
+      body{overflow:auto}
+      #circuit{min-height:420px}
+    }
+
+    @media (prefers-reduced-motion: reduce){
+      .electron{display:none !important;}
+    }
+  </style>
+</head>
+<body>
+  <div class="grid">
+    <!-- Circuit Canvas -->
+    <div class="card" id="circuitWrap">
+      <div class="title">Electric Circuit</div>
+      <svg id="circuit" viewBox="0 0 1000 640" aria-label="Simple electric circuit with battery, resistor, bulb and switch">
+        <defs>
+          <linearGradient id="bgWire" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#b7c1d0"/>
+            <stop offset="100%" stop-color="#8e99ac"/>
+          </linearGradient>
+
+          <!-- OFF (grey) & ON (yellow) bulb fills mimicking your reference images -->
+          <radialGradient id="bulbOffGrad" cx="35%" cy="30%" r="80%">
+            <stop offset="0%" stop-color="#ffffff"/>
+            <stop offset="55%" stop-color="#d8d8d8"/>
+            <stop offset="100%" stop-color="#bdbdbd"/>
+          </radialGradient>
+          <radialGradient id="bulbOnGrad" cx="35%" cy="30%" r="85%">
+            <stop offset="0%" stop-color="#ffffcc"/>
+            <stop offset="55%" stop-color="#fff36d"/>
+            <stop offset="100%" stop-color="#ffd642"/>
+          </radialGradient>
+
+          <!-- Strong glow for the bulb when ON -->
+          <filter id="bulbGlow" x="-80%" y="-80%" width="260%" height="260%">
+            <feGaussianBlur stdDeviation="22"/>
+          </filter>
+          <filter id="wireGlow" x="-100%" y="-100%" width="300%" height="300%">
+            <feGaussianBlur stdDeviation="4"/>
+          </filter>
+          <filter id="electronGlow" x="-200%" y="-200%" width="500%" height="500%">
+            <feGaussianBlur stdDeviation="2"/>
+          </filter>
+          <marker id="arrowHead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" fill="#333333" opacity="0.8"/>
+          </marker>
+          <!-- Wide soft halo behind the bulb -->
+          <radialGradient id="haloGrad" cx="50%" cy="40%" r="65%">
+            <stop offset="0%" stop-color="#fffef0"/>
+            <stop offset="45%" stop-color="#fff4a8"/>
+            <stop offset="70%" stop-color="rgba(255,210,0,0.65)"/>
+            <stop offset="100%" stop-color="rgba(255,210,0,0)"/>
+          </radialGradient>
+          <filter id="haloBlur" x="-200%" y="-200%" width="500%" height="500%">
+            <feGaussianBlur stdDeviation="35"/>
+          </filter>
+        </defs>
+
+        <!-- Wire Path (closed loop) -->
+        <path id="wirePath" d="M 140 500 H 860 V 160 H 140 Z" fill="none" stroke="url(#bgWire)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+        
+        <!-- Current arrow (conventional) -->
+        <line x1="900" y1="420" x2="900" y2="240" stroke="#333" stroke-width="2" marker-end="url(#arrowHead)" opacity=".6"/>
+        <text x="910" y="335" font-size="14" opacity=".7" fill="#333">Conventional current</text>
+
+        <!-- Battery pack -->
+        <g id="battery" transform="translate(260, 492)">
+          <!-- three cells -->
+          <g class="cell" data-idx="0" transform="translate(0,0)">
+            <rect x="0" y="-24" width="110" height="48" rx="12" fill="#2b3a5f" stroke="#5a7bcf" stroke-width="2"/>
+            <rect x="10" y="-24" width="18" height="48" rx="6" fill="#6eb4ff"/>
+          </g>
+          <g class="cell" data-idx="1" transform="translate(130,0)">
+            <rect x="0" y="-24" width="110" height="48" rx="12" fill="#2b3a5f" stroke="#5a7bcf" stroke-width="2"/>
+            <rect x="10" y="-24" width="18" height="48" rx="6" fill="#6eb4ff"/>
+          </g>
+          <g class="cell" data-idx="2" transform="translate(260,0)">
+            <rect x="0" y="-24" width="110" height="48" rx="12" fill="#2b3a5f" stroke="#5a7bcf" stroke-width="2"/>
+            <rect x="10" y="-24" width="18" height="48" rx="6" fill="#6eb4ff"/>
+          </g>
+          <text x="180" y="-36" text-anchor="middle" font-weight="600" opacity=".85">Battery</text>
+          <!-- + and - -->
+          <text x="-35" y="-6" font-weight="800" fill="#222" opacity=".85">−</text>
+          <text x="405" y="-6" font-weight="800" fill="#222" opacity=".85">+</text>
+        </g>
+
+        <!-- Resistor (top-left) -->
+        <g id="resistor" transform="translate(160,140)">
+          <rect x="0" y="0" width="160" height="40" rx="10" fill="#d7c5a1" stroke="#b09b74" stroke-width="3"/>
+          <!-- color bands -->
+          <rect x="30" y="0" width="12" height="40" fill="#5b2b2b"/>
+          <rect x="60" y="0" width="12" height="40" fill="#1e5799"/>
+          <rect x="90" y="0" width="12" height="40" fill="#d4a017"/>
+          <rect x="120" y="0" width="12" height="40" fill="#000"/>
+          <text x="80" y="-10" text-anchor="middle" font-weight="600" opacity=".85">Resistor</text>
+        </g>
+
+        <!-- Bulb (top center) -->
+        <g id="bulb" transform="translate(470,110)">
+          <ellipse cx="50" cy="66" rx="52" ry="16" fill="#555" opacity=".35"/>
+          <!-- screw base -->
+          <g transform="translate(24,54)">
+            <rect x="0" y="0" width="52" height="16" rx="6" fill="#656a72" stroke="#8b919a"/>
+            <g fill="#4a4f56" opacity="0.9">
+              <rect x="4" y="3" width="44" height="2" rx="1"/>
+              <rect x="4" y="7" width="44" height="2" rx="1"/>
+              <rect x="4" y="11" width="44" height="2" rx="1"/>
+            </g>
+          </g>
+
+          <!-- bright halo sits behind the glass -->
+          <circle cx="50" cy="36" r="70" fill="url(#haloGrad)" opacity="0" id="bulbHalo" filter="url(#haloBlur)"/>
+          
+          <!-- the actual bulb glass; ALWAYS opaque (no transparency) -->
+          <circle cx="50" cy="36" r="40" id="bulbGlass" fill="url(#bulbOffGrad)" stroke="#c0c3c9" stroke-width="1.5"/>
+          
+          <!-- highlight patch like your image -->
+          <rect x="28" y="10" width="22" height="12" rx="6" fill="#ffffff" opacity="0.75" transform="rotate(-25 39 16)"/>
+
+          <text x="50" y="-12" text-anchor="middle" font-weight="600" opacity=".85">Light bulb</text>
+        </g>
+
+        <!-- Switch (top-right) -->
+        <g id="switch" transform="translate(790,140)" cursor="pointer">
+          <rect x="-20" y="0" width="160" height="40" rx="20" fill="#1f2435" stroke="#4a577a" stroke-width="3"/>
+          <line id="switchBar" x1="0" y1="20" x2="120" y2="20" stroke="#707b94" stroke-width="8" stroke-linecap="round"/>
+          <circle id="switchKnob" cx="30" cy="20" r="13" fill="#b9c7e6" stroke="#e9f0ff"/>
+          <text x="60" y="-10" text-anchor="middle" font-weight="600" opacity=".85" fill="#fff">Switch</text>
+        </g>
+
+        <!-- Electron layer -->
+        <g id="electrons"></g>
+      </svg>
+    </div>
+
+    <!-- Control Panel -->
+    <div class="card controls" id="panel">
+      <div class="title">Controls & Meters</div>
+
+      <div class="section">
+        <div class="row" style="justify-content:space-between">
+          <label>Power</label>
+          <div id="powerToggle" class="toggle" data-testid="toggle"><div class="knob"></div></div>
+        </div>
+        <div class="hint">Turn the switch on/off here or click the switch in the diagram. Press Space to toggle.</div>
+      </div>
+
+      <div class="section">
+        <h3>Circuit parameters</h3>
+        <div class="row">
+          <label>Cells (1.5 V each)</label>
+          <input id="cellRange" type="range" min="1" max="3" step="1" value="3"/>
+          <div id="cellCount">3</div>
+        </div>
+        <div class="row">
+          <label>Series resistor (Ω)</label>
+          <input id="resRange" type="range" min="0" max="200" step="1" value="30"/>
+          <div id="resVal">30 Ω</div>
+        </div>
+        <div class="row">
+          <label>Bulb resistance (Ω)</label>
+          <input id="bulbRange" type="range" min="5" max="80" step="1" value="20"/>
+          <div id="bulbVal">20 Ω</div>
+        </div>
+        <div class="row">
+          <label>Electron count</label>
+          <input id="eCountRange" type="range" min="30" max="200" step="10" value="120"/>
+          <div id="eCountVal">120</div>
+        </div>
+      </div>
+
+      <div class="readouts">
+        <div class="badge">
+          <h4>Voltage (V)</h4>
+          <div class="v" id="vOut">0.0</div>
+        </div>
+        <div class="badge">
+          <h4>Current (A)</h4>
+          <div class="v" id="iOut">0.000</div>
+        </div>
+        <div class="badge">
+          <h4>Bulb power (W)</h4>
+          <div class="v" id="pOut">0.000</div>
+        </div>
+        <div class="badge">
+          <h4>Drift speed (×)</h4>
+          <div class="v" id="spdOut">0.00</div>
+        </div>
+        <div class="badge">
+          <h4>Diagnostics</h4>
+          <div class="v" id="testStatus">Running…</div>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>About</h3>
+        <div style="opacity:.8;line-height:1.5">
+          This is an interactive, single‑file simulation of a simple series circuit. It visualizes conventional current (arrow) and electron motion (blue dots). Brightness and glow respond to power on the bulb using Ohm's law. Sounds are synthesized in your browser after the first click.
+        </div>
+      </div>
+
+      <div class="footer">
+        <button id="resetBtn" class="btn">Reset</button>
+        <div style="font-size:12px;opacity:.65">Tip: reduce resistance for a brighter bulb.</div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  // --- Simulation parameters ---
+  const Vcell = 1.5;           // Volts per cell
+  let cells = 3;               // number of cells
+  let Rext = 30;               // external series resistor (Ω)
+  let Rbulb = 20;              // bulb resistance (Ω)
+  let closed = false;          // switch / power state
+  let electrons = [];          // particles
+  let electronCount = 120;     // default
+  let lastT = performance.now();
+  let L;                       // path length
+  let audioCtx, humOsc, humGain; // audio refs
+
+  // --- DOM ---
+  const svg = document.getElementById('circuit');
+  const path = document.getElementById('wirePath');
+  const eLayer = document.getElementById('electrons');
+  const bulbGlass = document.getElementById('bulbGlass');
+  const bulbHalo = document.getElementById('bulbHalo');
+  const switchKnob = document.getElementById('switchKnob');
+  const powerToggle = document.getElementById('powerToggle');
+  const switchGroup = document.getElementById('switch');
+  const battery = document.getElementById('battery');
+  const Vout = document.getElementById('vOut');
+  const Iout = document.getElementById('iOut');
+  const Pout = document.getElementById('pOut');
+  const SPD = document.getElementById('spdOut');
+  const testStatus = document.getElementById('testStatus');
+
+  // inputs
+  const cellRange = document.getElementById('cellRange');
+  const resRange  = document.getElementById('resRange');
+  const bulbRange = document.getElementById('bulbRange');
+  const eCountRange = document.getElementById('eCountRange');
+  const cellCount = document.getElementById('cellCount');
+  const resVal = document.getElementById('resVal');
+  const bulbVal = document.getElementById('bulbVal');
+  const eCountVal = document.getElementById('eCountVal');
+
+  const resetBtn = document.getElementById('resetBtn');
+
+  // helpers
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  function map(n, a1, a2, b1, b2){ return b1 + ( (n-a1) * (b2-b1) / (a2-a1) ); }
+  function styleOpacityNum(el){
+    const v = (el && el.style && el.style.opacity) ? el.style.opacity : '0';
+    const n = parseFloat(v);
+    return isNaN(n) ? 0 : n;
+  }
+
+  // electron factory
+  function makeElectrons(count){
+    electrons.length = 0;
+    eLayer.innerHTML = '';
+    L = path.getTotalLength();
+    for(let i=0;i<count;i++){
+      const pos = (i / count) * L;
+      const c = document.createElementNS('http://www.w3.org/2000/svg','circle');
+      c.setAttribute('r', 4.2);
+      c.setAttribute('class','electron');
+      c.setAttribute('fill', '#80f2ff');
+      c.setAttribute('opacity','0.95');
+      c.setAttribute('filter','url(#electronGlow)');
+      eLayer.appendChild(c);
+      electrons.push({pos, vel:0, el:c});
+    }
+  }
+
+  // audio (click + hum) via WebAudio so we don't need external files
+  function ensureAudio(){
+    if(audioCtx) return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioCtx();
+    // gentle hum / buzz
+    humOsc = audioCtx.createOscillator();
+    humGain = audioCtx.createGain();
+    humOsc.type = 'triangle';
+    humOsc.frequency.value = 90; // 90 Hz vibe
+    humGain.gain.value = 0.0;
+    humOsc.connect(humGain).connect(audioCtx.destination);
+    humOsc.start();
+  }
+  function clickSound(){ // short percussive click
+    ensureAudio();
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = 'square';
+    o.frequency.setValueAtTime(700, audioCtx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(80, audioCtx.currentTime + 0.07);
+    g.gain.setValueAtTime(0.2, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.09);
+    o.connect(g).connect(audioCtx.destination);
+    o.start();
+    o.stop(audioCtx.currentTime + 0.1);
+  }
+
+  function setHum(amount){ // 0..1; do NOT create audio until user interacts
+    if(!audioCtx) return; // quiet until click
+    const a = clamp(amount, 0, 1);
+    const now = audioCtx.currentTime;
+    humGain.gain.cancelScheduledValues(now);
+    humGain.gain.linearRampToValueAtTime(a * 0.16, now + 0.06);
+  }
+
+  // UI state sync
+  function setPower(on){
+    closed = on;
+    powerToggle.classList.toggle('on', on);
+    // move knob in SVG switch
+    switchKnob.setAttribute('cx', on ? 90 : 30);
+    // click sound
+    clickSound();
+  }
+
+  function updateBatteryCells(){
+    [...battery.querySelectorAll('.cell')].forEach((g,i)=>{
+      g.style.opacity = (i < cells) ? '1' : '0.25';
+    });
+  }
+
+  function compute(){
+    const V = cells * Vcell;
+    const R = Rext + Rbulb;
+    const I = closed ? (V / R) : 0;
+    const Pbulb = I*I*Rbulb; // watts
+
+    // UI
+    Vout.textContent = V.toFixed(1);
+    Iout.textContent = I.toFixed(3);
+    Pout.textContent = Pbulb.toFixed(3);
+
+    // brightness map — tuned for nice visuals; BRIGHT when on
+    const b = clamp(Pbulb / 1.2, 0, 1); // 0..~1 for ~1.2W
+    SPD.textContent = map(b, 0, 1, 0.1, 1.0).toFixed(2);
+
+    // bulb appearance: fill is opaque OFF/ON, glow/halo scale with power
+    bulbGlass.setAttribute('fill', closed ? 'url(#bulbOnGrad)' : 'url(#bulbOffGrad)');
+    bulbGlass.style.opacity = '1'; // always visible
+    bulbGlass.setAttribute('filter', b>0.02 ? 'url(#bulbGlow)' : '');
+
+    // halo size + opacity only when powered
+    const haloR = 60 + b*95;
+    bulbHalo.setAttribute('r', haloR.toFixed(1));
+    bulbHalo.style.opacity = (b*1.15).toFixed(3);
+
+    // wire temperature tint (subtle)
+    const stroke = b > 0.7 ? 'var(--wire-hot)' : 'url(#bgWire)';
+    document.getElementById('wirePath').setAttribute('stroke', stroke);
+
+    // audio hum level (only if audio is enabled)
+    setHum(b);
+
+    return {I, Pbulb, brightness: b, V, R};
+  }
+
+  function tick(t){
+    const dt = Math.min(0.05, (t - lastT) / 1000); // cap for tab switching
+    lastT = t;
+
+    const { I, brightness } = compute();
+
+    // physics: velocity proportional to current (visual only)
+    const targetV = I * 220; // pixels/sec per amp (visual scale)
+
+    for(const e of electrons){
+      // ease vel towards target for smoothness
+      e.vel += (targetV - e.vel) * (closed ? 0.15 : 0.2);
+      e.pos = (e.pos + Math.max(0, e.vel) * dt) % L; // keep inside length
+      const pt = path.getPointAtLength(e.pos);
+      e.el.setAttribute('cx', pt.x);
+      e.el.setAttribute('cy', pt.y);
+      e.el.setAttribute('opacity', 0.55 + 0.45*brightness);
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  // --- Event wiring ---
+  powerToggle.addEventListener('click', ()=>{ setPower(!closed); });
+  switchGroup.addEventListener('click', ()=>{ setPower(!closed); });
+  document.addEventListener('keydown', (e)=>{ if(e.code==='Space'){ e.preventDefault(); setPower(!closed); }});
+
+  // Ranges
+  cellRange.addEventListener('input', (e)=>{ cells = +e.target.value; cellCount.textContent = cells; updateBatteryCells(); });
+  resRange.addEventListener('input', (e)=>{ Rext = +e.target.value; resVal.textContent = Rext+" Ω";});
+  bulbRange.addEventListener('input', (e)=>{ Rbulb = +e.target.value; bulbVal.textContent = Rbulb+" Ω";});
+  eCountRange.addEventListener('input', (e)=>{ electronCount = +e.target.value; eCountVal.textContent = electronCount; makeElectrons(electronCount); });
+
+  resetBtn.addEventListener('click', ()=>{
+    cells = 3; Rext = 30; Rbulb = 20; electronCount = 120; closed = false;
+    cellRange.value = cells; resRange.value = Rext; bulbRange.value = Rbulb; eCountRange.value = electronCount;
+    cellCount.textContent = cells; resVal.textContent = Rext+" Ω"; bulbVal.textContent = Rbulb+" Ω"; eCountVal.textContent = electronCount;
+    updateBatteryCells();
+    setPower(false);
+    makeElectrons(electronCount);
+  });
+
+  // --- Tests (fixed + expanded) ---
+  function assert(condition, message){ if(!condition) throw new Error(message || 'Assertion failed'); }
+  function approxEq(a,b,eps=1e-6){ return Math.abs(a-b) <= eps; }
+  function runTests(){
+    try{
+      // Existence tests (DOM must be ready)
+      assert(document.getElementById('bulbGlass'), 'bulbGlass should exist');
+      assert(document.getElementById('bulbHalo'), 'bulbHalo should exist');
+      assert(document.getElementById('wirePath'), 'wirePath should exist');
+
+      // Compute with switch open: current 0, halo invisible, OFF fill
+      const prevState = closed;
+      closed = false; const r1 = compute();
+      assert(approxEq(r1.I, 0), 'Current should be 0 A when switch is open');
+      assert(bulbGlass.getAttribute('fill').includes('bulbOffGrad'), 'Bulb fill should be OFF gradient when open');
+      assert(styleOpacityNum(bulbHalo) <= 0.001, 'Halo should be invisible when open');
+
+      // Compute with known values and switch closed: I = V/R
+      cells = 3; Rext = 30; Rbulb = 20; closed = true; const r2 = compute();
+      const expectedI = (cells*Vcell) / (Rext+Rbulb); // 4.5/50 = 0.09 A
+      assert(Math.abs(r2.I - expectedI) < 1e-9, 'Computed current should equal V/R');
+      assert(bulbGlass.getAttribute('fill').includes('bulbOnGrad'), 'Bulb fill should be ON gradient when closed');
+      assert(styleOpacityNum(bulbHalo) > 0.01, 'Halo should appear when closed');
+
+      // Electron layer created and path length valid
+      electronCount = 60; makeElectrons(electronCount);
+      assert(electrons.length === electronCount, 'Electron count should match requested');
+      assert(L > 0 && approxEq(L, path.getTotalLength(), 1e-3), 'Path length L should be valid');
+
+      // Meter values reasonable (strings updated)
+      assert(/^\d+\.\d$/.test(Vout.textContent), 'Voltage text should be numeric with 1 decimal');
+      assert(/^[0-9]\.[0-9]{3}$/.test(Iout.textContent) || Iout.textContent === '0.000', 'Current text should be numeric with 3 decimals');
+
+      // Reset restores defaults
+      resetBtn.click();
+      assert(cellRange.value === '3' && resRange.value === '30' && bulbRange.value === '20', 'Sliders should reset to defaults');
+
+      // restore state
+      closed = prevState; compute();
+
+      testStatus.textContent = 'All tests passed';
+      testStatus.style.color = '#0a7d33';
+    }catch(err){
+      console.error('[Tests]', err);
+      testStatus.textContent = 'Tests failed: ' + err.message;
+      testStatus.style.color = '#b00020';
+    }
+  }
+
+  // boot — ensure DOM nodes exist before tests
+  updateBatteryCells();
+  makeElectrons(electronCount);
+  setPower(false);
+  // Run tests on the next frame so layout/attributes are applied
+  requestAnimationFrame(()=>{ runTests(); });
+  requestAnimationFrame((t)=>{ lastT = t; tick(t); });
+})();
+</script>
+</body>
+</html>
